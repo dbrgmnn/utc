@@ -56,6 +56,7 @@
   textarea, .output {
     width: 100%;
     min-height: clamp(220px, 46vh, 460px);
+    max-height: 80vh;
     background: var(--panel-2);
     color: var(--text);
     border: 1px solid var(--border);
@@ -63,7 +64,7 @@
     padding: 12px;
     font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
   }
-  textarea { resize: vertical; outline: none; }
+  textarea { resize: none; outline: none; overflow-y: auto; }
   textarea:focus, .output:focus-visible, button:focus-visible {
     border-color: var(--accent);
     outline: 2px solid var(--accent-soft);
@@ -536,10 +537,18 @@
     reportDetail.textContent = `${groups.size} unique character${groups.size === 1 ? "" : "s"}`;
   }
 
+  function fitInput() {
+    input.style.height = "auto";
+    if (input.value) {
+      input.style.height = `${input.scrollHeight + 2}px`;
+    }
+  }
+
   function run() {
     const source = input.value;
     const result = clean(source);
 
+    fitInput();
     cleanedText = result.text;
     renderOutput(result.segments);
     renderReport(result.replacements);
@@ -589,6 +598,7 @@
   }
 
   input.addEventListener("input", scheduleRun);
+  window.addEventListener("resize", fitInput);
 
   pasteButton.addEventListener("click", async () => {
     if (!navigator.clipboard || !navigator.clipboard.readText) {
