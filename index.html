@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UTC — Unicode Text Cleaner</title>
+<meta name="description" content="Remove invisible and non-standard Unicode characters from text. Runs entirely in your browser.">
+<meta name="theme-color" content="#0d0f13">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236ea8fe'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='16' font-weight='700' text-anchor='middle' fill='%230d0f13'%3EU%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0d0f13;
+    --panel: #15181e;
+    --panel-2: #101318;
+    --border: #262b34;
+    --text: #e6e8ec;
+    --muted: #8b93a1;
+    --accent: #6ea8fe;
+    --accent-soft: rgba(110, 168, 254, 0.16);
+    --green: #4ade80;
+    --red: #f87171;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: 28px 20px 40px;
+  }
+  .app { max-width: 1120px; margin: 0 auto; }
+  header { margin-bottom: 22px; }
+  h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: 0.02em; }
+  h1 span { color: var(--accent); }
+  header p { margin: 0; color: var(--muted); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .panel-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .label {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .count { font: 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+  textarea, .output {
+    width: 100%;
+    min-height: clamp(220px, 46vh, 460px);
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  textarea { resize: vertical; outline: none; }
+  textarea:focus, .output:focus-visible, button:focus-visible {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent-soft);
+  }
+  .output {
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .output:empty::before { content: attr(data-placeholder); color: var(--muted); }
+  mark {
+    background: var(--accent-soft);
+    color: inherit;
+    border-radius: 3px;
+  }
+  .removed {
+    display: inline-block;
+    width: 2px;
+    height: 1.05em;
+    margin: 0 0.5px;
+    background: var(--red);
+    opacity: 0.5;
+    border-radius: 1px;
+    vertical-align: -0.15em;
+  }
+  .actions { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+  .actions .grow { margin-left: auto; }
+  button {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 13px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover { background: #1b1f27; border-color: #333a45; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #08111f; font-weight: 600; }
+  button.primary:hover { background: var(--accent); filter: brightness(1.08); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  .status { font-size: 13px; color: var(--muted); }
+  .status[data-kind="ok"] { color: var(--green); }
+  .status[data-kind="error"] { color: var(--red); }
+  .report {
+    margin-top: 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+  }
+  .report-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .report-head strong { font-size: 13px; font-weight: 600; }
+  .report-head .muted { font-size: 12px; color: var(--muted); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+  td.code { color: var(--accent); white-space: nowrap; }
+  td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.positions {
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  footer { margin-top: 18px; color: var(--muted); font-size: 12.5px; text-align: center; }
+  @media (max-width: 860px) {
+    .grid { grid-template-columns: 1fr; }
+    textarea, .output { min-height: 220px; }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header>
+    <h1><span>UTC</span> — Unicode Text Cleaner</h1>
+    <p>Removes invisible and non-standard Unicode characters.</p>
+  </header>
+
+  <section class="grid">
+    <article class="panel">
+      <div class="panel-head">
+        <label class="label" for="input">Input text</label>
+        <span class="count" id="inputCount">0</span>
+      </div>
+      <textarea id="input" placeholder="Paste your text here..." spellcheck="false" autocomplete="off"></textarea>
+      <div class="actions">
+        <button type="button" id="pasteButton">Paste</button>
+        <button type="button" id="clearButton">Clear</button>
+      </div>
+    </article>
+
+    <article class="panel">
+      <div class="panel-head">
+        <span class="label" id="outputLabel">Cleaned text</span>
+        <span class="count" id="outputCount">0</span>
+      </div>
+      <div class="output" id="output" role="textbox" aria-readonly="true" aria-labelledby="outputLabel" data-placeholder="Cleaned text appears here..."></div>
+      <div class="actions">
+        <button type="button" class="primary" id="copyButton" disabled>Copy</button>
+        <span class="status" id="status" role="status" aria-live="polite"></span>
+      </div>
+    </article>
+  </section>
+
+  <section class="report" id="report" hidden>
+    <div class="report-head">
+      <strong id="reportSummary"></strong>
+      <span class="muted" id="reportDetail"></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Description</th>
+            <th>Replaced with</th>
+            <th class="num">Count</th>
+            <th>Positions</th>
+          </tr>
+        </thead>
+        <tbody id="reportBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>Runs locally in your browser — nothing is uploaded.</footer>
+</main>
+
+<script>
+(() => {
+  "use strict";
+
+  /* --- rules and cleaning logic start --- */
+  const RULES = new Map(Object.entries({
+    // Invisible characters (removed)
+    "\u00ad": ["", "Soft hyphen"],
+    "\u034f": ["", "Combining grapheme joiner"],
+    "\u061c": ["", "Arabic letter mark"],
+    "\u115f": ["", "Hangul choseong filler"],
+    "\u1160": ["", "Hangul jungseong filler"],
+    "\u180e": ["", "Mongolian vowel separator"],
+    "\u200b": ["", "Zero-width space"],
+    "\u200c": ["", "Zero-width non-joiner"],
+    "\u200d": ["", "Zero-width joiner"],
+    "\u200e": ["", "Left-to-right mark"],
+    "\u200f": ["", "Right-to-left mark"],
+    "\u202a": ["", "Left-to-right embedding"],
+    "\u202b": ["", "Right-to-left embedding"],
+    "\u202c": ["", "Pop directional formatting"],
+    "\u202d": ["", "Left-to-right override"],
+    "\u202e": ["", "Right-to-left override"],
+    "\u2060": ["", "Word joiner"],
+    "\u2061": ["", "Function application"],
+    "\u2062": ["", "Invisible times"],
+    "\u2063": ["", "Invisible separator"],
+    "\u2064": ["", "Invisible plus"],
+    "\u2066": ["", "Left-to-right isolate"],
+    "\u2067": ["", "Right-to-left isolate"],
+    "\u2068": ["", "First strong isolate"],
+    "\u2069": ["", "Pop directional isolate"],
+    "\u3164": ["", "Hangul filler"],
+    "\ufeff": ["", "BOM / Zero-width no-break space"],
+    "\uffa0": ["", "Halfwidth Hangul filler"],
+    "\ufff9": ["", "Interlinear annotation anchor"],
+    "\ufffa": ["", "Interlinear annotation separator"],
+    "\ufffb": ["", "Interlinear annotation terminator"],
+
+    // Non-standard whitespace (replaced with a regular space)
+    "\u00a0": [" ", "Non-breaking space"],
+    "\u2000": [" ", "En quad"],
+    "\u2001": [" ", "Em quad"],
+    "\u2002": [" ", "En space"],
+    "\u2003": [" ", "Em space"],
+    "\u2004": [" ", "Three-per-em space"],
+    "\u2005": [" ", "Four-per-em space"],
+    "\u2006": [" ", "Six-per-em space"],
+    "\u2007": [" ", "Figure space"],
+    "\u2008": [" ", "Punctuation space"],
+    "\u2009": [" ", "Thin space"],
+    "\u200a": [" ", "Hair space"],
+    "\u202f": [" ", "Narrow no-break space"],
+    "\u205f": [" ", "Medium mathematical space"],
+    "\u3000": [" ", "Ideographic space"],
+
+    // Non-breaking variants
+    "\u2011": ["-", "Non-breaking hyphen"],
+
+    // Typographic symbols (replaced with ASCII equivalents)
+    "\u2018": ["'", "Left single quotation mark"],
+    "\u2019": ["'", "Right single quotation mark"],
+    "\u201a": ["'", "Single low-9 quotation mark"],
+    "\u201b": ["'", "Single high-reversed-9 quotation mark"],
+    "\u201c": ['"', "Left double quotation mark"],
+    "\u201d": ['"', "Right double quotation mark"],
+    "\u201e": ['"', "Double low-9 quotation mark"],
+    "\u201f": ['"', "Double high-reversed-9 quotation mark"],
+    "\u00ab": ['"', "Left-pointing double angle quotation mark"],
+    "\u00bb": ['"', "Right-pointing double angle quotation mark"],
+    "\u2039": ["'", "Single left-pointing angle quotation mark"],
+    "\u203a": ["'", "Single right-pointing angle quotation mark"],
+    "\u2013": ["-", "En dash"],
+    "\u2014": ["-", "Em dash"],
+    "\u2015": ["-", "Horizontal bar"],
+    "\u2026": ["...", "Horizontal ellipsis"],
+    "\u2032": ["'", "Prime"],
+    "\u2033": ['"', "Double prime"],
+  }));
+
+  const RANGES = [
+    [0xFE00, 0xFE10, "Variation selector"],
+    [0xE0000, 0xE0080, "Tag character"],
+    [0xE0100, 0xE01F0, "Variation selector supplement"],
+  ];
+
+  const ZERO_WIDTH = new Set(["\u200b", "\u200c", "\u200d"]);
+  const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+  function codeLabel(char) {
+    return "U+" + char.codePointAt(0).toString(16).toUpperCase().padStart(4, "0");
+  }
+
+  function becomesSpace(char) {
+    if (char === "") return false;
+    if (/\s/u.test(char)) return true;
+    const rule = RULES.get(char);
+    return rule !== undefined && rule[0] === " ";
+  }
+
+  function rangeDescription(codePoint) {
+    for (const [start, end, description] of RANGES) {
+      if (codePoint >= start && codePoint < end) return description;
+    }
+    return null;
+  }
+
+  function describeReplacement(replacement) {
+    return replacement === "" ? "removed" : JSON.stringify(replacement);
+  }
+
+  function makeReplacement(char, position, replacement, description) {
+    return {
+      position,
+      original: char,
+      code: codeLabel(char),
+      replacedWith: replacement,
+      description,
+      removed: replacement === "",
+    };
+  }
+
+  function segmentFor(char, replacement, description) {
+    const code = codeLabel(char);
+    if (replacement === "") {
+      return { kind: "removed", text: "", title: `${code} ${description} — removed` };
+    }
+    return {
+      kind: "changed",
+      text: replacement,
+      title: `${code} ${description} → ${describeReplacement(replacement)}`,
+    };
+  }
+
+  function clean(text) {
+    const chars = Array.from(text);
+    const segments = [];
+    const replacements = [];
+    let plain = "";
+
+    const flush = () => {
+      if (plain) {
+        segments.push({ kind: "text", text: plain });
+        plain = "";
+      }
+    };
+
+    let index = 0;
+    while (index < chars.length) {
+      const char = chars[index];
+
+      if (ZERO_WIDTH.has(char)) {
+        let end = index;
+        while (end < chars.length && ZERO_WIDTH.has(chars[end])) end += 1;
+
+        const left = index > 0 ? chars[index - 1] : "";
+        const right = end < chars.length ? chars[end] : "";
+        const separator =
+          WORD_CHAR.test(left) &&
+          WORD_CHAR.test(right) &&
+          !becomesSpace(left) &&
+          !becomesSpace(right);
+
+        flush();
+        for (let position = index; position < end; position += 1) {
+          const replacement = position === index && separator ? " " : "";
+          const description = RULES.get(chars[position])[1];
+          replacements.push(makeReplacement(chars[position], position, replacement, description));
+          segments.push(segmentFor(chars[position], replacement, description));
+        }
+        index = end;
+        continue;
+      }
+
+      const rule = RULES.get(char);
+      if (rule !== undefined) {
+        flush();
+        replacements.push(makeReplacement(char, index, rule[0], rule[1]));
+        segments.push(segmentFor(char, rule[0], rule[1]));
+        index += 1;
+        continue;
+      }
+
+      const description = rangeDescription(char.codePointAt(0));
+      if (description !== null) {
+        flush();
+        replacements.push(makeReplacement(char, index, "", description));
+        segments.push(segmentFor(char, "", description));
+        index += 1;
+        continue;
+      }
+
+      plain += char;
+      index += 1;
+    }
+
+    flush();
+    return {
+      text: segments.map((segment) => segment.text).join(""),
+      replacements,
+      segments,
+    };
+  }
+  /* --- rules and cleaning logic end --- */
+
+  const input = document.getElementById("input");
+  const output = document.getElementById("output");
+  const inputCount = document.getElementById("inputCount");
+  const outputCount = document.getElementById("outputCount");
+  const status = document.getElementById("status");
+  const report = document.getElementById("report");
+  const reportBody = document.getElementById("reportBody");
+  const reportSummary = document.getElementById("reportSummary");
+  const reportDetail = document.getElementById("reportDetail");
+  const copyButton = document.getElementById("copyButton");
+  const pasteButton = document.getElementById("pasteButton");
+  const clearButton = document.getElementById("clearButton");
+
+  const DEBOUNCE_MS = 80;
+  let timer = null;
+  let cleanedText = "";
+  let copyTimer = null;
+
+  function countCodePoints(text) {
+    let count = 0;
+    for (const _char of text) count += 1;
+    return count;
+  }
+
+  function setStatus(text, kind = "") {
+    status.textContent = text;
+    if (kind) {
+      status.dataset.kind = kind;
+    } else {
+      delete status.dataset.kind;
+    }
+  }
+
+  function renderOutput(segments) {
+    const fragment = document.createDocumentFragment();
+    let plain = "";
+
+    const flush = () => {
+      if (plain) {
+        fragment.appendChild(document.createTextNode(plain));
+        plain = "";
+      }
+    };
+
+    for (const segment of segments) {
+      if (segment.kind === "text") {
+        plain += segment.text;
+        continue;
+      }
+      flush();
+      if (segment.kind === "changed") {
+        const mark = document.createElement("mark");
+        mark.textContent = segment.text;
+        mark.title = segment.title;
+        fragment.appendChild(mark);
+      } else {
+        const marker = document.createElement("span");
+        marker.className = "removed";
+        marker.title = segment.title;
+        fragment.appendChild(marker);
+      }
+    }
+    flush();
+
+    output.replaceChildren(fragment);
+  }
+
+  function appendCell(row, text, className = "") {
+    const cell = document.createElement("td");
+    if (className) cell.className = className;
+    cell.textContent = text;
+    row.appendChild(cell);
+    return cell;
+  }
+
+  function renderReport(replacements) {
+    reportBody.replaceChildren();
+
+    if (replacements.length === 0) {
+      report.hidden = true;
+      return;
+    }
+
+    const groups = new Map();
+    for (const replacement of replacements) {
+      let group = groups.get(replacement.code);
+      if (group === undefined) {
+        group = {
+          code: replacement.code,
+          description: replacement.description,
+          replacedWith: replacement.replacedWith,
+          count: 0,
+          positions: [],
+        };
+        groups.set(replacement.code, group);
+      }
+      group.count += 1;
+      group.positions.push(replacement.position);
+    }
+
+    const sorted = [...groups.values()].sort(
+      (a, b) => b.count - a.count || a.positions[0] - b.positions[0],
+    );
+
+    for (const group of sorted) {
+      const row = document.createElement("tr");
+      appendCell(row, group.code, "code");
+      appendCell(row, group.description);
+      appendCell(row, group.replacedWith === "" ? "removed" : JSON.stringify(group.replacedWith), "mono");
+      appendCell(row, String(group.count), "num");
+
+      const positions = document.createElement("td");
+      positions.className = "positions";
+      const shown = group.positions.slice(0, 12).join(", ");
+      positions.textContent =
+        group.positions.length > 12 ? `${shown} …` : shown;
+      positions.title = group.positions.join(", ");
+      row.appendChild(positions);
+
+      reportBody.appendChild(row);
+    }
+
+    report.hidden = false;
+    const total = replacements.length;
+    reportSummary.textContent = `${total} replacement${total === 1 ? "" : "s"}`;
+    reportDetail.textContent = `${groups.size} unique character${groups.size === 1 ? "" : "s"}`;
+  }
+
+  function run() {
+    const source = input.value;
+    const result = clean(source);
+
+    cleanedText = result.text;
+    renderOutput(result.segments);
+    renderReport(result.replacements);
+
+    inputCount.textContent = String(countCodePoints(source));
+    outputCount.textContent = String(countCodePoints(result.text));
+    copyButton.disabled = cleanedText.length === 0;
+
+    if (source.length === 0) {
+      setStatus("");
+    } else if (result.replacements.length === 0) {
+      setStatus("Text is clean", "ok");
+    } else {
+      setStatus("");
+    }
+  }
+
+  function scheduleRun() {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(run, DEBOUNCE_MS);
+  }
+
+  function flashCopy(label) {
+    window.clearTimeout(copyTimer);
+    copyButton.textContent = label;
+    copyTimer = window.setTimeout(() => {
+      copyButton.textContent = "Copy";
+    }, 1400);
+  }
+
+  function fallbackCopy(text) {
+    const helper = document.createElement("textarea");
+    helper.value = text;
+    helper.setAttribute("readonly", "");
+    helper.style.position = "fixed";
+    helper.style.opacity = "0";
+    document.body.appendChild(helper);
+    helper.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    helper.remove();
+    return copied;
+  }
+
+  input.addEventListener("input", scheduleRun);
+
+  pasteButton.addEventListener("click", async () => {
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      setStatus("Clipboard unavailable — paste with your keyboard", "error");
+      return;
+    }
+    try {
+      input.value = await navigator.clipboard.readText();
+      run();
+    } catch {
+      setStatus("Clipboard access denied — paste with your keyboard", "error");
+    }
+  });
+
+  clearButton.addEventListener("click", () => {
+    input.value = "";
+    run();
+    input.focus();
+  });
+
+  copyButton.addEventListener("click", async () => {
+    if (!cleanedText) return;
+    try {
+      await navigator.clipboard.writeText(cleanedText);
+      flashCopy("Copied");
+    } catch {
+      if (fallbackCopy(cleanedText)) {
+        flashCopy("Copied");
+      } else {
+        setStatus("Copy failed — select the text manually", "error");
+      }
+    }
+  });
+
+  run();
+})();
+</script>
+</body>
+</html>
